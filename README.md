@@ -89,7 +89,38 @@ hydroxide is the tricky part because Proton blocks fresh logins with a captcha *
    scp -i <SSH_KEY> "%APPDATA%\hydroxide\auth.json" <VM_USER>@<VM_PUBLIC_IP>:/tmp/auth.json   # path is ~/.config/hydroxide/auth.json on Linux
    # on VM: mkdir -p ~/.config/hydroxide && mv /tmp/auth.json ~/.config/hydroxide/ && chmod 600 ~/.config/hydroxide/auth.json
    ```
-   Put `<BRIDGE_PASSWORD>` in `/etc/hydroxide.env` as `HYDROXIDE_BRIDGE_PASS=...` **and** `PROTON_BRIDGE_PASSWORD=...`, then install `deploy/systemd`-style `hydroxide.service` and start it. Verify IMAP works locally on `127.0.0.1:1143`.
+   Store the bridge password (on the VM) — it goes in **both** vars, root-only:
+   ```sh
+   sudo tee /etc/hydroxide.env >/dev/null <<'EOF'
+   HYDROXIDE_BRIDGE_PASS=<BRIDGE_PASSWORD>
+   PROTON_BRIDGE_PASSWORD=<BRIDGE_PASSWORD>
+   EOF
+   sudo chmod 600 /etc/hydroxide.env
+   sudo nano /etc/hydroxide.env        # paste the real <BRIDGE_PASSWORD> in both lines
+   ```
+   Install and start hydroxide as a service:
+   ```sh
+   sudo tee /etc/systemd/system/hydroxide.service >/dev/null <<'EOF'
+   [Unit]
+   Description=hydroxide ProtonMail bridge (IMAP+SMTP)
+   After=network-online.target
+   Wants=network-online.target
+   [Service]
+   ExecStart=/usr/local/bin/hydroxide serve
+   EnvironmentFile=/etc/hydroxide.env
+   Restart=always
+   RestartSec=10
+   User=<VM_USER>
+   [Install]
+   WantedBy=multi-user.target
+   EOF
+   sudo systemctl daemon-reload && sudo systemctl enable --now hydroxide
+   ```
+   Verify it's up and IMAP is listening locally:
+   ```sh
+   systemctl is-active hydroxide       # -> active
+   ss -ltn | grep -E '1143|1025'       # -> 127.0.0.1:1143 and 127.0.0.1:1025 listening
+   ```
 
 ### 4. Warm-session sidecar + the MCP
 Deploy the MCP code into `/opt/proton-mcp` and build its venv (run on the VM, from the repo checkout):
