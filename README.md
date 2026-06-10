@@ -56,7 +56,11 @@ Follow **[`deploy/PROVISION-debian-hydroxide.md`](deploy/PROVISION-debian-hydrox
 - Point DNS: A record `proton-mcp` → `<VM_PUBLIC_IP>`.
 
 ### 2. Base setup (on the VM)
-SSH in (`ssh -i <SSH_KEY> <VM_USER>@<VM_PUBLIC_IP>`) and run `deploy/setup-host.sh` (packages, ufw 22/80/443, fail2ban, swap, Caddy). Then `mkdir -p ~/.proton-mcp && chmod 700 ~/.proton-mcp`.
+Copy the bootstrap script up and run it (installs packages, ufw 22/80/443, fail2ban, swap, Caddy), then create the config dir:
+```sh
+scp -i <SSH_KEY> deploy/setup-host.sh <VM_USER>@<VM_PUBLIC_IP>:/tmp/
+ssh -i <SSH_KEY> <VM_USER>@<VM_PUBLIC_IP> 'bash /tmp/setup-host.sh && mkdir -p ~/.proton-mcp && chmod 700 ~/.proton-mcp'
+```
 
 ### 3. hydroxide (mail backend) — build + the auth dance
 hydroxide is the tricky part because Proton blocks fresh logins with a captcha **from datacenter IPs**. The trick: **log in once from your home/residential IP, then copy the session to the VM** (the refresh token isn't captcha-gated, so the VM runs off it forever).
@@ -67,7 +71,8 @@ hydroxide is the tricky part because Proton blocks fresh logins with a captcha *
    ```
    cd hydroxide
    GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o hydroxide ./cmd/hydroxide
-   scp -i <SSH_KEY> ./hydroxide <VM_USER>@<VM_PUBLIC_IP>:/tmp/ ; ssh ... 'sudo mv /tmp/hydroxide /usr/local/bin/ && sudo chmod +x /usr/local/bin/hydroxide'
+   scp -i <SSH_KEY> ./hydroxide <VM_USER>@<VM_PUBLIC_IP>:/tmp/
+   ssh -i <SSH_KEY> <VM_USER>@<VM_PUBLIC_IP> 'sudo mv /tmp/hydroxide /usr/local/bin/ && sudo chmod +x /usr/local/bin/hydroxide'
    ```
 2. **Authenticate on your PC** (residential IP, VPN off) — two terminals:
    ```
@@ -87,25 +92,55 @@ hydroxide is the tricky part because Proton blocks fresh logins with a captcha *
    Put `<BRIDGE_PASSWORD>` in `/etc/hydroxide.env` as `HYDROXIDE_BRIDGE_PASS=...` **and** `PROTON_BRIDGE_PASSWORD=...`, then install `deploy/systemd`-style `hydroxide.service` and start it. Verify IMAP works locally on `127.0.0.1:1143`.
 
 ### 4. Warm-session sidecar + the MCP
-- Copy `deploy/hydroxide-keepalive.py` to `/opt/proton-mcp/` and run it as `hydroxide-keepalive.service` (holds one IMAP connection so hydroxide doesn't tear down the session between calls).
-- Create `~/.proton-mcp/bridge.json` with `username: <PROTON_LOGIN>`, `from: <PROTON_SEND_ADDRESS>`, ports — **no password** (it comes from env).
-- Deploy `proton-mcp/proton_mcp.py` + `proton-mcp/requirements.txt` + `deploy/serve_http.py` into `/opt/proton-mcp`, make a venv, `pip install -r requirements.txt`.
+Deploy the MCP code into `/opt/proton-mcp` and build its venv (run on the VM, from the repo checkout):
+```sh
+sudo mkdir -p /opt/proton-mcp && sudo chown <VM_USER> /opt/proton-mcp
+cp proton-mcp/proton_mcp.py proton-mcp/auth_provider.py proton-mcp/requirements.txt \
+   deploy/serve_http.py deploy/hydroxide-keepalive.py /opt/proton-mcp/
+python3 -m venv /opt/proton-mcp/.venv
+/opt/proton-mcp/.venv/bin/pip install -r /opt/proton-mcp/requirements.txt
+```
+Write `~/.proton-mcp/bridge.json` — note **no password** (it comes from `/etc/hydroxide.env`); `from` is the address you send *as*:
+```sh
+cat > ~/.proton-mcp/bridge.json <<'EOF'
+{ "username": "<PROTON_LOGIN>", "from": "<PROTON_SEND_ADDRESS>",
+  "imap_host": "127.0.0.1", "imap_port": 1143,
+  "smtp_host": "127.0.0.1", "smtp_port": 1025 }
+EOF
+chmod 600 ~/.proton-mcp/bridge.json
+nano ~/.proton-mcp/bridge.json      # fill in the two <...> addresses
+```
+Install the keepalive sidecar (holds one IMAP connection so hydroxide doesn't tear down the session between calls — see the inline unit in `PROVISION-debian-hydroxide.md` Phase F):
+```sh
+sudo systemctl enable --now hydroxide-keepalive
+```
 
 ### 5. OAuth + env + tool filter
-Add to `/etc/hydroxide.env`:
-```
+Append the MCP config to `/etc/hydroxide.env` (on the VM). Replace `proton-mcp.example.com` with your subdomain and pick your own `<OAUTH_USERNAME>`/`<OAUTH_PASSWORD>` — these gate the connector and are **not** your Proton password:
+```sh
+sudo tee -a /etc/hydroxide.env >/dev/null <<'EOF'
 MCP_OAUTH_ENABLE=1
 MCP_PUBLIC_URL=https://proton-mcp.example.com
 MCP_OAUTH_USERNAME=<OAUTH_USERNAME>
 MCP_OAUTH_PASSWORD=<OAUTH_PASSWORD>
 MCP_TOOL_PREFIXES=mail__          # only expose the working mail tools
-# MCP_OAUTH_TOKEN_TTL=0           # 0 = permanent tokens (default)
+MCP_OAUTH_TOKEN_TTL=0            # 0 = permanent tokens (survive restarts)
+EOF
+sudo nano /etc/hydroxide.env        # fill in the <...> values you just pasted
 ```
-Run `proton-mcp.service` (`serve_http.py`, binds `127.0.0.1:8000`, `User=<VM_USER>`, `EnvironmentFile=/etc/hydroxide.env`). ⚠️ Use **`Wants=hydroxide.service`**, NOT `Requires=` — otherwise restarting hydroxide cascade-kills the MCP.
+Install the MCP service and start it (the unit ships in the repo):
+```sh
+sudo cp deploy/systemd/proton-mcp.service /etc/systemd/system/
+sudo sed -i 's/^User=debian/User=<VM_USER>/' /etc/systemd/system/proton-mcp.service   # only if your VM user isn't 'debian'
+sudo systemctl daemon-reload && sudo systemctl enable --now proton-mcp
+systemctl is-active proton-mcp      # -> active
+```
+⚠️ The unit uses **`Wants=hydroxide.service`**, NOT `Requires=` — so restarting hydroxide doesn't cascade-kill the MCP. Don't change that.
 
 ### 6. Caddy (TLS edge)
-`/etc/caddy/Caddyfile`:
-```
+Write the Caddyfile (swap in your subdomain), then reload:
+```sh
+sudo tee /etc/caddy/Caddyfile >/dev/null <<'EOF'
 proton-mcp.example.com {
     encode gzip
     reverse_proxy 127.0.0.1:8000 {
@@ -113,8 +148,11 @@ proton-mcp.example.com {
         flush_interval -1
     }
 }
+EOF
+sudo sed -i 's/proton-mcp.example.com/<your subdomain>/' /etc/caddy/Caddyfile   # or just edit the file
+sudo systemctl reload caddy
 ```
-`sudo systemctl reload caddy`. Verify: `curl -s https://proton-mcp.example.com/.well-known/oauth-authorization-server` returns JSON, and `POST /mcp` without a token returns **401**.
+Verify (replace the host): `curl -s https://proton-mcp.example.com/.well-known/oauth-authorization-server` returns JSON, and `curl -s -o /dev/null -w "%{http_code}" -X POST https://proton-mcp.example.com/mcp` returns **401** without a token.
 
 ### 7. Connect Claude
 On **claude.ai** → Settings → Connectors → **Add custom connector** → `https://proton-mcp.example.com/mcp`. It auto-registers, shows *your* login page → enter `<OAUTH_USERNAME>`/`<OAUTH_PASSWORD>` → done. The connector syncs to your **phone**. Test: "check my unread Proton mail."
