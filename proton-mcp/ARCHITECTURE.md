@@ -2,6 +2,8 @@
 
 Design rationale and extension guide. Companion to `AGENTS.md` (which covers gotchas) and `README.md` (which covers install/use).
 
+> ℹ️ This describes the **full vendored MCP** (31 tools: 15 mail / 9 pass / 6 drive / 1 vpn). The **remote deployment** ([`proton-mcp-remote`](../README.md)) exposes **only the 15 `mail__` tools** via `MCP_TOOL_PREFIXES=mail__`, and swaps the mail backend from Proton Bridge to the **hydroxide fork**. Tool counts and dispatch below are accurate for the code; just note that Pass/Drive/VPN aren't provisioned on the VM.
+
 ## Why two implementations?
 
 The project ships a Node version (`index.js`) AND a Python version (`proton_mcp.py`) with byte-for-byte parity on tool names and behavior.

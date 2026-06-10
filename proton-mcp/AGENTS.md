@@ -2,6 +2,8 @@
 
 Guidance for AI agents (Claude Code, OpenCode, Cursor, etc.) working on this repo.
 
+> ℹ️ This is the **full vendored MCP** (31 tools across Mail/Pass/Drive/VPN), kept for the local Claude Desktop install. The **remote deployment** ([`proton-mcp-remote`](../README.md)) ships **only the 15 `mail__` tools** (`MCP_TOOL_PREFIXES=mail__`) against the **hydroxide** backend instead of Proton Bridge. When editing here, keep the 31-tool parity intact — the remote build filters at runtime, it doesn't delete tools.
+
 ## What this project is
 
 A self-contained MCP server giving an AI model access to the user's Proton suite via the locally-running Proton Bridge desktop app, the `pass-cli` Proton Pass CLI, and `rclone` (configured with a `protondrive` remote). Two implementations live side-by-side:

@@ -2,7 +2,11 @@
 
 MCP server for the **Proton privacy suite** — Mail, Pass, Drive, and VPN. 31 tools for Claude Desktop and other MCP-compatible AI agents.
 
-Originally created by [jorgenclaw](https://github.com/jorgenclaw/proton-mcp). This is an independent fork — bugs, fixes, and ongoing maintenance live here, not upstream.
+> ℹ️ **This is the vendored full MCP** (all 31 tools), used as-is for the **local Claude Desktop** install. The tool counts and Pass/Drive/VPN sections below describe that full local product.
+>
+> In the **remote deployment** (the parent [`proton-mcp-remote`](../README.md) project), only the **15 `mail__` tools** are exposed — the server is launched with `MCP_TOOL_PREFIXES=mail__`, and the Pass/Drive/VPN backends (`pass-cli`, `rclone`) aren't installed on the VM. So on the phone/remote connector you'll see 15 mail tools, not 31. See the parent README's *Limitations* for why.
+
+Originally created by [jorgenclaw](https://github.com/jorgenclaw/proton-mcp); this vendored copy has diverged substantially and is maintained as part of [`proton-mcp-remote`](https://github.com/bankenichi/proton-mcp-remote), not upstream.
 
 ## Prerequisites
 
