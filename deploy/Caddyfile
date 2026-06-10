@@ -1,0 +1,23 @@
+# /etc/caddy/Caddyfile
+# Public HTTPS edge. Replace proton-mcp.example.com with the real subdomain.
+# Caddy auto-obtains and renews a Let's Encrypt cert.
+#
+# OAuth is enforced INSIDE the FastMCP app (proton-mcp/auth_provider.py), so
+# Caddy is a plain reverse proxy and the app serves the /.well-known discovery
+# routes itself. The header_up Host below is required — without it the MCP
+# returns 421 Misdirected Request (DNS-rebinding guard). See README step 6.
+
+proton-mcp.example.com {
+	encode gzip
+
+	# MCP endpoint + OAuth discovery, all served by the app on :8000.
+	reverse_proxy 127.0.0.1:8000 {
+		# Streamable HTTP / SSE needs flush + long-lived connections.
+		flush_interval -1
+	}
+
+	log {
+		output file /var/log/caddy/proton-mcp.log
+		level INFO
+	}
+}

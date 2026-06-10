@@ -1,0 +1,10 @@
+node_modules/
+.env
+*.log
+html_signature.txt
+# secrets / per-machine runtime state — never commit
+bridge.json
+*.cred
+rclone.conf
+.venv/
+__pycache__/

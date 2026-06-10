@@ -1,0 +1,26 @@
+# Secrets / per-machine runtime state — NEVER commit these
+.env
+**/.env
+*.cred
+*.pem
+*.key
+bridge.json
+**/bridge.json
+auth.json
+**/auth.json
+oauth_state.json
+**/oauth_state.json
+rclone.conf
+# Real signature (the .example template is fine to commit)
+html_signature.txt
+**/html_signature.txt
+
+# Build / runtime artifacts
+.venv/
+__pycache__/
+*.pyc
+*.log
+node_modules/
+# compiled hydroxide binaries (if a copy ever lands here)
+/hydroxide
+hydroxide.exe

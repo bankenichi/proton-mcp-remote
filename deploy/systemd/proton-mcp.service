@@ -1,0 +1,30 @@
+# /etc/systemd/system/proton-mcp.service
+# Runs the FastMCP server over streamable HTTP, bound to localhost; Caddy
+# reverse-proxies the public HTTPS endpoint to it. OAuth is enforced inside the
+# app (proton-mcp/auth_provider.py, enabled via MCP_OAUTH_ENABLE in the env file).
+#
+# All config + secrets come from /etc/hydroxide.env (PROTON_BRIDGE_PASSWORD,
+# MCP_OAUTH_*, MCP_TOOL_PREFIXES, etc.). Per-machine state (bridge.json,
+# html_signature.txt, oauth_state.json) lives in ~/.proton-mcp/.
+#
+# NOTE: Wants=hydroxide.service (NOT Requires=) — so restarting hydroxide does
+# not cascade-stop this service.
+[Unit]
+Description=proton-mcp remote MCP server (streamable-http + OAuth)
+After=hydroxide.service network-online.target
+Wants=hydroxide.service network-online.target
+
+[Service]
+Type=simple
+User=debian
+WorkingDirectory=/opt/proton-mcp
+Environment=MCP_BIND_HOST=127.0.0.1
+Environment=MCP_BIND_PORT=8000
+Environment=MCP_PATH=/mcp
+EnvironmentFile=/etc/hydroxide.env
+ExecStart=/opt/proton-mcp/.venv/bin/python /opt/proton-mcp/serve_http.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
